@@ -2,6 +2,12 @@ def call(Map config = [:]) {
     pipeline {
         agent any
 
+        environment {
+            APP_NAME = "${config.appName ?: 'my-app'}"
+            IMAGE_TAG = "${config.imageTag ?: env.BUILD_NUMBER}"
+            DOCKER_REPO = "${config.dockerRepo ?: 'username/repo'}"
+        }
+
         stages {
             stage('Start Notification') {
                 steps {
