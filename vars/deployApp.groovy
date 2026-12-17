@@ -3,50 +3,52 @@ def call(Map config = [:]) {
         agent any
 
         environment {
-            APP_NAME = "${config.appName ?: 'my-app'}"
-            IMAGE_TAG = "${config.imageTag ?: env.BUILD_NUMBER}"
-            DOCKER_REPO = "${config.dockerRepo ?: 'username/repo'}"
+            BRANCH_NAME    = "${config.branch ?: '*/main'}"
+            GIT_CRED_ID    = "${config.gitCredentialsId ?: 'github-credentials'}"
+            GIT_URL        = "${config.gitUrl}"
+            DOCKER_IMAGE   = "${config.dockerImage}"
+            IMAGE_TAG      = "${config.imageTag ?: 'latest'}"
+            SERVER_USER    = "${config.serverUser ?: 'ubuntu'}"
+            SERVER_IP      = "${config.serverIp}"
+            CONTAINER_NAME = "${config.containerName}"
+            PORT_MAPPING   = "${config.portMapping ?: '8080:8080'}"
         }
 
         stages {
-            stage('Start Notification') {
+            stage('Checkout') {
                 steps {
-                    echo "Memulai proses build & deploy untuk ${APP_NAME}..."
-                    // Contoh notifikasi webhook (opsional)
-                    // sh """curl -H "Content-Type: application/json" -d '{"content": "Build ${APP_NAME} #${BUILD_NUMBER} dimulai"}' ${config.webhookUrl}"""
+                    checkout scmGit(
+                        branches: [[name: "${BRANCH_NAME}"]],
+                        extensions: [],
+                        userRemoteConfigs: [[
+                            credentialsId: "${GIT_CRED_ID}",
+                            url: "${GIT_URL}"
+                        ]]
+                    )
                 }
             }
 
-            stage('Build & Push Docker') {
+            stage('Build and Push') {
                 steps {
-                    script {
-                        echo "Building image ${DOCKER_REPO}:${IMAGE_TAG}"
-                        sh "docker build -t ${DOCKER_REPO}:${IMAGE_TAG} ."
-                        // sh "docker push ${DOCKER_REPO}:${IMAGE_TAG}"
-                    }
+                    sh """
+                        docker build -t ${DOCKER_IMAGE}:${IMAGE_TAG} .
+                        docker push ${DOCKER_IMAGE}:${IMAGE_TAG}
+                        docker rmi ${DOCKER_IMAGE}:${IMAGE_TAG}
+                    """
                 }
             }
 
             stage('Deploy') {
-                when {
-                    expression { return config.enableDeploy == true }
-                }
                 steps {
-                    echo "Melakukan deploy ${APP_NAME} ke environment ${config.targetEnv ?: 'staging'}..."
-                    // Tambahkan perintah deploy (ssh, kubectl, dll.) di sini
+                    sh """
+                        ssh -o StrictHostKeyChecking=no ${SERVER_USER}@${SERVER_IP} '
+                            docker pull ${DOCKER_IMAGE}:${IMAGE_TAG}
+                            docker stop ${CONTAINER_NAME} || true
+                            docker rm ${CONTAINER_NAME} || true
+                            docker run -d --name ${CONTAINER_NAME} -p ${PORT_MAPPING} ${DOCKER_IMAGE}:${IMAGE_TAG}
+                        '
+                    """
                 }
-            }
-        }
-
-        post {
-            success {
-                echo "SUCCESS: ${APP_NAME} berhasil di-build dan di-deploy!"
-            }
-            failure {
-                echo "FAILURE: Proses untuk ${APP_NAME} gagal pada tahap tertentu."
-            }
-            always {
-                cleanWs()
             }
         }
     }
